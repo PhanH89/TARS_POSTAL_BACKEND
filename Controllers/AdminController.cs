@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TARS_BACKEND.Data;
 using TARS_BACKEND.DTOs;
 using TARS_BACKEND.Helpers;
 using TARS_BACKEND.Models;
@@ -24,6 +26,7 @@ public class AdminController : ControllerBase
     }
 
     [HttpGet("orders/dashboard")]
+    [HttpGet("dashboard")]
     public async Task<IActionResult> GetOrderDashboard([FromQuery] AdminOrderQueryDto query)
     {
         var adminId = User.GetUserId();
@@ -134,6 +137,7 @@ public class AdminController : ControllerBase
     }
 
     [HttpGet("accounts")]
+    [HttpGet("users")]
     public async Task<IActionResult> GetBranchAccounts([FromQuery] AdminAccountQueryDto query)
     {
         var adminId = User.GetUserId();
@@ -251,14 +255,40 @@ public class AdminController : ControllerBase
     }
 
     [HttpGet("pricing-rules")]
+    [HttpGet("pricing")]
     public async Task<IActionResult> GetPricingRules()
     {
         return Ok(await _referenceDataService.GetPricingRulesAsync());
     }
 
     [HttpPut("pricing-rules")]
+    [HttpPut("pricing")]
     public async Task<IActionResult> UpsertPricingRule([FromBody] UpsertPricingRuleDto request)
     {
         return Ok(await _referenceDataService.UpsertPricingRuleAsync(request));
+    }
+
+    [HttpGet("sla")]
+    public async Task<IActionResult> GetSlaAlerts([FromServices] ApplicationDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        var orders = await db.Orders.AsNoTracking()
+            .Where(o => o.Status != OrderStatuses.Delivered
+                && o.Status != OrderStatuses.Cancelled
+                && (o.SlaStatus == SlaStatuses.Warning || o.SlaStatus == SlaStatuses.Overdue || o.DeadlineAt < now))
+            .OrderBy(o => o.DeadlineAt)
+            .Select(o => new
+            {
+                o.Id,
+                o.OrderCode,
+                o.Status,
+                SlaStatus = o.DeadlineAt < now ? SlaStatuses.Overdue : o.SlaStatus,
+                o.DeadlineAt,
+                o.CurrentBranchId,
+                o.DeliveryShipperId
+            })
+            .ToListAsync();
+
+        return Ok(orders);
     }
 }

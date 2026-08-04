@@ -13,8 +13,8 @@ namespace TARS_BACKEND.Services;
 public interface IOrderService
 {
     Task<OrderResponseDto> CreateAsync(CreateOrderDto request, long? actorId);
-    Task<IReadOnlyList<OrderResponseDto>> GetAllAsync(string? role);
-    Task<OrderResponseDto?> GetByIdAsync(long id, string? role);
+    Task<IReadOnlyList<OrderResponseDto>> GetAllAsync(string? role, long? actorId);
+    Task<OrderResponseDto?> GetByIdAsync(long id, string? role, long? actorId);
     Task<PublicTrackingDto?> TrackAsync(string orderCode);
     Task<EstimatePricingResponseDto> EstimatePricingAsync(EstimatePricingDto request);
     Task<string> GenerateQrSvgAsync(string orderCode);
@@ -28,6 +28,9 @@ public interface IOrderService
     Task<OrderResponseDto> DeliverWithProofAsync(string orderCode, DeliveryProofDto request, long actorId, string? branchId, string? actorRole);
     Task<Order> CreateUserOrderAsync(long userId, CreateUserOrderDto dto);
     Task<List<Order>> GetMyOrdersAsync(long userId);
+    Task<OrderResponseDto> CancelAsync(long id, long actorId, string? note);
+    Task<IReadOnlyList<OrderResponseDto>> PickupBatchAsync(BatchOrderCodesDto request, long actorId, string? branchId, string? actorRole);
+    Task<IReadOnlyList<OrderResponseDto>> StartDeliveryBatchAsync(BatchOrderCodesDto request, long actorId, string? branchId, string? actorRole);
 }
 
 public class OrderService : IOrderService
@@ -116,8 +119,23 @@ public class OrderService : IOrderService
         return ToDto(order, shouldMask: false);
     }
 
-    public async Task<IReadOnlyList<OrderResponseDto>> GetAllAsync(string? role)
+    public async Task<IReadOnlyList<OrderResponseDto>> GetAllAsync(string? role, long? actorId)
     {
+        if (!IsAdmin(role))
+        {
+            if (actorId is null)
+            {
+                throw new UnauthorizedAccessException("Authenticated user is required.");
+            }
+
+            return await _db.Orders
+                .AsNoTracking()
+                .Where(o => o.UserId == actorId.Value || o.PickupShipperId == actorId.Value || o.DeliveryShipperId == actorId.Value)
+                .OrderByDescending(o => o.CreatedAt)
+                .Select(o => ToDto(o, ShouldMask(role)))
+                .ToListAsync();
+        }
+
         var shouldMask = ShouldMask(role);
         return await _db.Orders
             .AsNoTracking()
@@ -126,9 +144,19 @@ public class OrderService : IOrderService
             .ToListAsync();
     }
 
-    public async Task<OrderResponseDto?> GetByIdAsync(long id, string? role)
+    public async Task<OrderResponseDto?> GetByIdAsync(long id, string? role, long? actorId)
     {
         var order = await _db.Orders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id);
+        if (order is null)
+        {
+            return null;
+        }
+
+        if (!IsAdmin(role) && (actorId is null || (order.UserId != actorId.Value && order.PickupShipperId != actorId.Value && order.DeliveryShipperId != actorId.Value)))
+        {
+            return null;
+        }
+
         return order is null ? null : ToDto(order, ShouldMask(role));
     }
 
@@ -538,8 +566,8 @@ public class OrderService : IOrderService
             CodAmount = dto.IsCod ? dto.CodAmount : 0,
             PickupType = dto.PickupType,
 
-            Status = "CREATED",
-            SlaStatus = "ON_TRACK",
+            Status = OrderStatuses.WaitingPickup,
+            SlaStatus = SlaStatuses.OnTrack,
             CreatedAt = DateTime.UtcNow,
             DeadlineAt = DateTime.UtcNow.AddDays(5) // Hạn chót SLA 5 ngày
         };
@@ -558,6 +586,8 @@ public class OrderService : IOrderService
         });
         await _db.SaveChangesAsync();
 
+        await _slaScheduler.ScheduleWarningAsync(order.Id, TimeSpan.FromDays(3));
+
         return order;
     }
 
@@ -567,6 +597,56 @@ public class OrderService : IOrderService
             .Where(o => o.UserId == userId)
             .OrderByDescending(o => o.CreatedAt)
             .ToListAsync();
+    }
+
+    public async Task<OrderResponseDto> CancelAsync(long id, long actorId, string? note)
+    {
+        var order = await _db.Orders.SingleOrDefaultAsync(o => o.Id == id && o.UserId == actorId);
+        if (order is null)
+        {
+            throw new KeyNotFoundException("Order was not found.");
+        }
+
+        if (order.Status != OrderStatuses.WaitingPickup)
+        {
+            throw new BadHttpRequestException("Only CREATED orders can be cancelled by the sender.");
+        }
+
+        order.Status = OrderStatuses.Cancelled;
+        order.CancelNote = note;
+        order.Version++;
+        order.Logs.Add(new OrderLog
+        {
+            ActorId = actorId,
+            Action = "CANCEL",
+            Note = note ?? "Order cancelled by sender."
+        });
+        await _db.SaveChangesAsync();
+        return ToDto(order, shouldMask: false);
+    }
+
+    public async Task<IReadOnlyList<OrderResponseDto>> PickupBatchAsync(BatchOrderCodesDto request, long actorId, string? branchId, string? actorRole)
+    {
+        var results = new List<OrderResponseDto>();
+        foreach (var orderCode in NormalizeBatchCodes(request.OrderCodes))
+        {
+            var pickup = new PickupOrderDto(request.Version, request.BranchId ?? branchId, request.CompleteMissingSteps, request.Note);
+            results.Add(await MarkPickedUpAsync(orderCode, pickup, actorId, branchId, actorRole));
+        }
+
+        return results;
+    }
+
+    public async Task<IReadOnlyList<OrderResponseDto>> StartDeliveryBatchAsync(BatchOrderCodesDto request, long actorId, string? branchId, string? actorRole)
+    {
+        var results = new List<OrderResponseDto>();
+        foreach (var orderCode in NormalizeBatchCodes(request.OrderCodes))
+        {
+            var assign = new AssignDeliveryDto(request.Version, request.CompleteMissingSteps, request.Note);
+            results.Add(await AssignDeliveryAsync(orderCode, assign, actorId, branchId, actorRole));
+        }
+
+        return results;
     }
 
     private static void EnsureOrderCanBeChanged(Order order, long actorId)
@@ -622,6 +702,22 @@ public class OrderService : IOrderService
     private static bool IsAdmin(string? role)
     {
         return role?.Equals(UserRoles.Admin, StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    private static IReadOnlyList<string> NormalizeBatchCodes(IReadOnlyList<string> orderCodes)
+    {
+        var codes = orderCodes
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c => c.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (codes.Count == 0)
+        {
+            throw new BadHttpRequestException("At least one order code is required.");
+        }
+
+        return codes;
     }
 
     private async Task<string> GetActorNameAsync(long actorId)
@@ -768,7 +864,10 @@ public class OrderService : IOrderService
 
     private void ApplyConcurrencyCheck(Order order, int version)
     {
-        _db.Entry(order).Property(o => o.Version).OriginalValue = version;
+        if (version > 0)
+        {
+            _db.Entry(order).Property(o => o.Version).OriginalValue = version;
+        }
     }
 
     private static void EnsureStatus(Order order, string expectedStatus, string message)

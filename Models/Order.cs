@@ -110,11 +110,11 @@ public class Order
 
 public static class OrderStatuses
 {
-    public const string WaitingPickup = "WAITING_PICKUP";
-    public const string PickedUp = "PICKED_UP";
+    public const string WaitingPickup = "CREATED";
+    public const string PickedUp = "PICKED";
     public const string InTransit = "IN_TRANSIT";
-    public const string ArrivedAtBranch = "ARRIVED_AT_BRANCH";
-    public const string WaitingDelivery = "WAITING_DELIVERY";
+    public const string ArrivedAtBranch = "ARRIVED_BRANCH";
+    public const string WaitingDelivery = "DELIVERING";
     public const string Delivered = "DELIVERED";
     public const string Cancelled = "CANCELLED";
 

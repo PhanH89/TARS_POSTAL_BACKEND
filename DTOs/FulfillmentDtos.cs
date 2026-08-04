@@ -44,6 +44,16 @@ public record DeliveryProofDto(
     bool CompleteMissingSteps,
     string? Note);
 
+public record ShipperCompleteDeliveryDto(
+    [Required] string OrderCode,
+    int Version,
+    [Required] IReadOnlyList<string> ProofDeliveryImages,
+    bool PaymentSucceeded,
+    string PaymentProvider,
+    [Required] string PaymentTransactionCode,
+    bool CompleteMissingSteps,
+    string? Note);
+
 public record QrCodeResponseDto(
     string OrderCode,
     string Svg);

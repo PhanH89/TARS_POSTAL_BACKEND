@@ -37,4 +37,8 @@ namespace TARS_BACKEND.DTOs
         public string Pincode { get; set; } = string.Empty;
         public bool IsDefault { get; set; } = false;
     }
+
+    public class UpdateAddressDto : CreateAddressDto
+    {
+    }
 }

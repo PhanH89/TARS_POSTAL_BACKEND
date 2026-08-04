@@ -151,6 +151,19 @@ public record PublicTrackingDto(
     DateTime CreatedAt,
     IEnumerable<OrderLogResponseDto> Logs);
 
+public record QrScanRequestDto(
+    [Required] string OrderCode);
+
+public record CancelOrderDto(
+    string? Note);
+
+public record BatchOrderCodesDto(
+    [Required] IReadOnlyList<string> OrderCodes,
+    int Version,
+    string? BranchId,
+    bool CompleteMissingSteps,
+    string? Note);
+
 public record PickupOrderDto(
     int Version,
     string? BranchId,

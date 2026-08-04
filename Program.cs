@@ -56,11 +56,19 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
-// Configure SQL Server DbContext
+// Configure DbContext
 var connectionString = configuration.GetConnectionString("DefaultConnection");
+var databaseProvider = configuration["Database:Provider"] ?? "SqlServer";
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
 {
-    options.UseSqlServer(connectionString);
+    if (databaseProvider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+    {
+        options.UseSqlite(connectionString ?? "Data Source=tars_postal.db");
+    }
+    else
+    {
+        options.UseSqlServer(connectionString);
+    }
 });
 
 builder.Services.AddScoped<IJwtService, JwtService>();
@@ -112,24 +120,26 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     db.Database.EnsureCreated();
 
-    // Create InternalMessages table - SQL Server syntax
-    db.Database.ExecuteSqlRaw("""
-        IF OBJECT_ID(N'[InternalMessages]', N'U') IS NULL
-        BEGIN
-            CREATE TABLE [InternalMessages] (
-                [id] bigint NOT NULL IDENTITY,
-                [sender_id] bigint NOT NULL,
-                [receiver_id] bigint NOT NULL,
-                [content] nvarchar(max) NOT NULL,
-                [is_read] bit NOT NULL DEFAULT CAST(0 AS bit),
-                [created_at] datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                CONSTRAINT [PK_InternalMessages] PRIMARY KEY ([id]),
-                CONSTRAINT [FK_InternalMessages_Users_sender_id] FOREIGN KEY ([sender_id]) REFERENCES [Users] ([id]),
-                CONSTRAINT [FK_InternalMessages_Users_receiver_id] FOREIGN KEY ([receiver_id]) REFERENCES [Users] ([id])
-            );
-            CREATE INDEX [IX_InternalMessages_Conversation] ON [InternalMessages] ([sender_id], [receiver_id], [created_at]);
-        END
-        """);
+    if (db.Database.IsSqlServer())
+    {
+        db.Database.ExecuteSqlRaw("""
+            IF OBJECT_ID(N'[InternalMessages]', N'U') IS NULL
+            BEGIN
+                CREATE TABLE [InternalMessages] (
+                    [id] bigint NOT NULL IDENTITY,
+                    [sender_id] bigint NOT NULL,
+                    [receiver_id] bigint NOT NULL,
+                    [content] nvarchar(max) NOT NULL,
+                    [is_read] bit NOT NULL DEFAULT CAST(0 AS bit),
+                    [created_at] datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    CONSTRAINT [PK_InternalMessages] PRIMARY KEY ([id]),
+                    CONSTRAINT [FK_InternalMessages_Users_sender_id] FOREIGN KEY ([sender_id]) REFERENCES [Users] ([id]),
+                    CONSTRAINT [FK_InternalMessages_Users_receiver_id] FOREIGN KEY ([receiver_id]) REFERENCES [Users] ([id])
+                );
+                CREATE INDEX [IX_InternalMessages_Conversation] ON [InternalMessages] ([sender_id], [receiver_id], [created_at]);
+            END
+            """);
+    }
 
     if (!db.Branches.Any())
     {

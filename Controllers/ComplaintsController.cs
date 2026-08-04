@@ -30,11 +30,15 @@ public class ComplaintsController : ControllerBase
 
         try
         {
-            return Ok(await _complaintService.CreateAsync(request, userId.Value));
+            return Ok(await _complaintService.CreateAsync(request, userId.Value, User.GetRole()));
         }
         catch (KeyNotFoundException)
         {
             return NotFound();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
         }
     }
 

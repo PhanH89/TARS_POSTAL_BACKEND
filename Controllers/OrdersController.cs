@@ -19,22 +19,22 @@ public class OrdersController : ControllerBase
     }
 
     [HttpGet]
-    [Authorize]
+    [Authorize(Roles = UserRoles.Admin)]
     public async Task<IActionResult> GetAll()
     {
-        return Ok(await _orderService.GetAllAsync(User.GetRole()));
+        return Ok(await _orderService.GetAllAsync(User.GetRole(), User.GetUserId()));
     }
 
     [HttpGet("{id:long}")]
     [Authorize]
     public async Task<IActionResult> Get(long id)
     {
-        var order = await _orderService.GetByIdAsync(id, User.GetRole());
+        var order = await _orderService.GetByIdAsync(id, User.GetRole(), User.GetUserId());
         return order is null ? NotFound() : Ok(order);
     }
 
     [HttpPost]
-    [Authorize(Roles = $"{UserRoles.Admin},{UserRoles.User}")]
+    [Authorize(Roles = UserRoles.User)]
     public async Task<IActionResult> Create([FromBody] CreateOrderDto request)
     {
         var order = await _orderService.CreateAsync(request, User.GetUserId());
@@ -199,8 +199,30 @@ public class OrdersController : ControllerBase
         var result = await _orderService.TrackAsync(orderCode);
         return result is null ? NotFound() : Ok(result);
     }
+
+    [HttpGet("search")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Search([FromQuery] string orderCode)
+    {
+        if (string.IsNullOrWhiteSpace(orderCode))
+        {
+            return BadRequest("orderCode is required.");
+        }
+
+        var result = await _orderService.TrackAsync(orderCode.Trim());
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    [HttpPost("qr-scan")]
+    [AllowAnonymous]
+    public async Task<IActionResult> QrScan([FromBody] QrScanRequestDto request)
+    {
+        var result = await _orderService.TrackAsync(request.OrderCode.Trim());
+        return result is null ? NotFound() : Ok(result);
+    }
+
     [HttpPost("create")]
-    [Authorize(Roles = "USER,ADMIN")]
+    [Authorize(Roles = UserRoles.User)]
     public async Task<IActionResult> CreateOrder([FromBody] CreateUserOrderDto dto)
     {
         long? userId = User.GetUserId();
@@ -212,7 +234,7 @@ public class OrdersController : ControllerBase
     }
 
     [HttpGet("mine")]
-    [Authorize]
+    [Authorize(Roles = UserRoles.User)]
     public async Task<IActionResult> GetMyOrders()
     {
         long? userId = User.GetUserId();
@@ -221,5 +243,23 @@ public class OrdersController : ControllerBase
 
         var orders = await _orderService.GetMyOrdersAsync(userId.Value);
         return Ok(orders);
+    }
+
+    [HttpDelete("{id:long}")]
+    [Authorize(Roles = UserRoles.User)]
+    public async Task<IActionResult> Cancel(long id, [FromBody] CancelOrderDto? request)
+    {
+        long? userId = User.GetUserId();
+        if (userId == null)
+            return Unauthorized("KhÃ´ng thá»ƒ xÃ¡c thá»±c thÃ´ng tin ngÆ°á»i dÃ¹ng.");
+
+        try
+        {
+            return Ok(await _orderService.CancelAsync(id, userId.Value, request?.Note));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
     }
 }

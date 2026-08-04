@@ -12,6 +12,7 @@ namespace TARS_BACKEND.Services
         Task<bool> UpdateProfileAsync(long userId, UpdateProfileDto dto);
         Task<List<AddressDto>> GetAddressesAsync(long userId);
         Task<AddressDto> AddAddressAsync(long userId, CreateAddressDto dto);
+        Task<AddressDto?> UpdateAddressAsync(long userId, long addressId, UpdateAddressDto dto);
         Task<bool> DeleteAddressAsync(long userId, long addressId);
     }
 
@@ -89,6 +90,39 @@ namespace TARS_BACKEND.Services
             };
 
             _db.UserAddresses.Add(entity);
+            await _db.SaveChangesAsync();
+
+            return new AddressDto
+            {
+                Id = entity.Id,
+                ContactName = entity.ContactName,
+                ContactPhone = entity.ContactPhone,
+                Address = entity.Address,
+                Province = entity.Province,
+                Pincode = entity.Pincode,
+                IsDefault = entity.IsDefault
+            };
+        }
+
+        public async Task<AddressDto?> UpdateAddressAsync(long userId, long addressId, UpdateAddressDto dto)
+        {
+            var entity = await _db.UserAddresses.FirstOrDefaultAsync(a => a.Id == addressId && a.UserId == userId);
+            if (entity == null) return null;
+
+            if (dto.IsDefault)
+            {
+                var existingDefaults = await _db.UserAddresses
+                    .Where(a => a.UserId == userId && a.Id != addressId && a.IsDefault)
+                    .ToListAsync();
+                foreach (var item in existingDefaults) item.IsDefault = false;
+            }
+
+            entity.ContactName = dto.ContactName;
+            entity.ContactPhone = dto.ContactPhone;
+            entity.Address = dto.Address;
+            entity.Province = dto.Province;
+            entity.Pincode = dto.Pincode;
+            entity.IsDefault = dto.IsDefault;
             await _db.SaveChangesAsync();
 
             return new AddressDto
