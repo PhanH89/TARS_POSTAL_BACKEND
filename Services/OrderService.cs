@@ -26,6 +26,8 @@ public interface IOrderService
     Task<OrderResponseDto> ConfirmBranchArrivalAsync(long id, ConfirmBranchArrivalDto request, long adminId);
     Task<OrderResponseDto> AssignDeliveryAsync(string orderCode, AssignDeliveryDto request, long actorId, string? branchId, string? actorRole);
     Task<OrderResponseDto> DeliverWithProofAsync(string orderCode, DeliveryProofDto request, long actorId, string? branchId, string? actorRole);
+    Task<Order> CreateUserOrderAsync(long userId, CreateUserOrderDto dto);
+    Task<List<Order>> GetMyOrdersAsync(long userId);
 }
 
 public class OrderService : IOrderService
@@ -488,6 +490,83 @@ public class OrderService : IOrderService
         }
 
         return ToDto(order, shouldMask: true);
+    }
+    public async Task<Order> CreateUserOrderAsync(long userId, CreateUserOrderDto dto)
+    {
+        // 1. Tính trọng lượng quy đổi (D x R x C) / 6000
+        decimal volumeWeight = (dto.Length * dto.Width * dto.Height) / 6000m;
+        decimal chargeableWeight = Math.Max(dto.Weight, volumeWeight);
+
+        // 2. Tra cứu cước phí từ bảng PricingRules
+        var pricingRule = await _db.PricingRules
+            .FirstOrDefaultAsync(r => r.FromProvince == dto.SenderProvince && r.ToProvince == dto.ReceiverProvince)
+            ?? await _db.PricingRules.FirstOrDefaultAsync()
+            ?? throw new InvalidOperationException("Chưa cấu hình bảng giá cước.");
+
+        decimal excessWeight = Math.Max(0, chargeableWeight - pricingRule.BaseWeight);
+        decimal totalFee = pricingRule.BasePrice + (excessWeight * pricingRule.PricePerKg);
+
+        // 3. Sinh Mã đơn hàng độc nhất (OrderCode)
+        string orderCode = $"TARS-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}";
+
+        // 4. Khởi tạo Đơn hàng
+        var order = new Order
+        {
+            OrderCode = orderCode,
+            UserId = userId,
+            SenderName = dto.SenderName,
+            SenderPhone = dto.SenderPhone,
+            SenderAddress = dto.SenderAddress,
+            SenderProvince = dto.SenderProvince,
+            SenderPincode = dto.SenderPincode,
+
+            ReceiverName = dto.ReceiverName,
+            ReceiverPhone = dto.ReceiverPhone,
+            ReceiverAddress = dto.ReceiverAddress,
+            ReceiverProvince = dto.ReceiverProvince,
+            ReceiverPincode = dto.ReceiverPincode,
+
+            Weight = dto.Weight,
+            Length = dto.Length,
+            Width = dto.Width,
+            Height = dto.Height,
+            VolumeWeight = volumeWeight,
+            ShippingFee = totalFee,
+
+            PaymentPayer = dto.PaymentPayer,
+            IsCod = dto.IsCod,
+            CodAmount = dto.IsCod ? dto.CodAmount : 0,
+            PickupType = dto.PickupType,
+
+            Status = "CREATED",
+            SlaStatus = "ON_TRACK",
+            CreatedAt = DateTime.UtcNow,
+            DeadlineAt = DateTime.UtcNow.AddDays(5) // Hạn chót SLA 5 ngày
+        };
+
+        _db.Orders.Add(order);
+        await _db.SaveChangesAsync();
+
+        // 5. Ghi Log khởi tạo
+        _db.OrderLogs.Add(new OrderLog
+        {
+            OrderId = order.Id,
+            ActorId = userId,
+            Action = "CREATE",
+            Note = "Đơn hàng được khởi tạo bởi khách hàng",
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        return order;
+    }
+
+    public async Task<List<Order>> GetMyOrdersAsync(long userId)
+    {
+        return await _db.Orders
+            .Where(o => o.UserId == userId)
+            .OrderByDescending(o => o.CreatedAt)
+            .ToListAsync();
     }
 
     private static void EnsureOrderCanBeChanged(Order order, long actorId)

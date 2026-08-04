@@ -1,7 +1,35 @@
 using System.ComponentModel.DataAnnotations;
 
 namespace TARS_BACKEND.DTOs;
+// DTOs/OrderDtos.cs (Thêm đoạn này vào file)
+public class CreateUserOrderDto
+{
+    // Sender Info
+    public string SenderName { get; set; } = string.Empty;
+    public string SenderPhone { get; set; } = string.Empty;
+    public string SenderAddress { get; set; } = string.Empty;
+    public string SenderProvince { get; set; } = string.Empty;
+    public string SenderPincode { get; set; } = string.Empty;
 
+    // Receiver Info
+    public string ReceiverName { get; set; } = string.Empty;
+    public string ReceiverPhone { get; set; } = string.Empty;
+    public string ReceiverAddress { get; set; } = string.Empty;
+    public string ReceiverProvince { get; set; } = string.Empty;
+    public string ReceiverPincode { get; set; } = string.Empty;
+
+    // Package Details
+    public decimal Weight { get; set; }
+    public decimal Length { get; set; }
+    public decimal Width { get; set; }
+    public decimal Height { get; set; }
+
+    // Options
+    public string PaymentPayer { get; set; } = "SENDER"; // SENDER | RECEIVER
+    public bool IsCod { get; set; } = false;
+    public decimal CodAmount { get; set; } = 0;
+    public string PickupType { get; set; } = "SHIPPER_PICKUP"; // POST_OFFICE | SHIPPER_PICKUP
+}
 public class CreateOrderDto : IValidatableObject
 {
     [Required]

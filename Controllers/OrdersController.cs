@@ -199,4 +199,27 @@ public class OrdersController : ControllerBase
         var result = await _orderService.TrackAsync(orderCode);
         return result is null ? NotFound() : Ok(result);
     }
+    [HttpPost("create")]
+    [Authorize(Roles = "USER,ADMIN")]
+    public async Task<IActionResult> CreateOrder([FromBody] CreateUserOrderDto dto)
+    {
+        long? userId = User.GetUserId();
+        if (userId == null)
+            return Unauthorized("Không thể xác thực thông tin người dùng.");
+
+        var order = await _orderService.CreateUserOrderAsync(userId.Value, dto);
+        return Ok(new { message = "Tạo đơn hàng thành công", orderCode = order.OrderCode, orderId = order.Id });
+    }
+
+    [HttpGet("mine")]
+    [Authorize]
+    public async Task<IActionResult> GetMyOrders()
+    {
+        long? userId = User.GetUserId();
+        if (userId == null)
+            return Unauthorized("Không thể xác thực thông tin người dùng.");
+
+        var orders = await _orderService.GetMyOrdersAsync(userId.Value);
+        return Ok(orders);
+    }
 }

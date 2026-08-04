@@ -18,7 +18,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<ShipperSettlement> ShipperSettlements => Set<ShipperSettlement>();
     public DbSet<InternalMessage> InternalMessages => Set<InternalMessage>();
-
+    public DbSet<UserAddress> UserAddresses { get; set; }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -252,5 +252,10 @@ public class ApplicationDbContext : DbContext
                 .HasForeignKey(m => m.ReceiverId)
                 .OnDelete(DeleteBehavior.NoAction);
         });
+        modelBuilder.Entity<UserAddress>()
+        .HasOne(a => a.User)
+        .WithMany()
+        .HasForeignKey(a => a.UserId)
+        .OnDelete(DeleteBehavior.Cascade);
     }
 }
