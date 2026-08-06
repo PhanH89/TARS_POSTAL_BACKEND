@@ -507,7 +507,10 @@ public class AdminService : IAdminService
 
     private void ApplyConcurrencyCheck(Order order, int version)
     {
-        _db.Entry(order).Property(o => o.Version).OriginalValue = version;
+        if (version > 0)
+        {
+            _db.Entry(order).Property(o => o.Version).OriginalValue = version;
+        }
     }
 
     private async Task SaveAsync()

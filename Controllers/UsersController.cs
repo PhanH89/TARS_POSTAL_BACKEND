@@ -60,6 +60,16 @@ namespace TARS_BACKEND.Controllers
             return Ok(result);
         }
 
+        [HttpPut("addresses/{id}")]
+        public async Task<IActionResult> UpdateAddress(long id, [FromBody] UpdateAddressDto dto)
+        {
+            long? userId = User.GetUserId();
+            if (userId == null) return Unauthorized("Không thể xác thực thông tin tài khoản.");
+
+            var result = await _userService.UpdateAddressAsync(userId.Value, id, dto);
+            return result is null ? NotFound("Không tìm thấy địa chỉ") : Ok(result);
+        }
+
         [HttpDelete("addresses/{id}")]
         public async Task<IActionResult> DeleteAddress(long id)
         {

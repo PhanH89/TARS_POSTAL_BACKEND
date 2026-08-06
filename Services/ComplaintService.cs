@@ -7,7 +7,7 @@ namespace TARS_BACKEND.Services;
 
 public interface IComplaintService
 {
-    Task<ComplaintResponseDto> CreateAsync(CreateComplaintDto request, long creatorId);
+    Task<ComplaintResponseDto> CreateAsync(CreateComplaintDto request, long creatorId, string? creatorRole);
     Task<IReadOnlyList<ComplaintResponseDto>> GetAllAsync();
     Task<ComplaintResponseDto> ResolveAsync(int id, ResolveComplaintDto request, long handlerId);
 }
@@ -21,12 +21,22 @@ public class ComplaintService : IComplaintService
         _db = db;
     }
 
-    public async Task<ComplaintResponseDto> CreateAsync(CreateComplaintDto request, long creatorId)
+    public async Task<ComplaintResponseDto> CreateAsync(CreateComplaintDto request, long creatorId, string? creatorRole)
     {
-        var orderExists = await _db.Orders.AnyAsync(o => o.Id == request.OrderId);
-        if (!orderExists)
+        var order = await _db.Orders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == request.OrderId);
+        if (order is null)
         {
             throw new KeyNotFoundException("Order was not found.");
+        }
+
+        var canCreate = creatorRole?.Equals(UserRoles.Admin, StringComparison.OrdinalIgnoreCase) == true
+            || order.UserId == creatorId
+            || order.PickupShipperId == creatorId
+            || order.DeliveryShipperId == creatorId;
+
+        if (!canCreate)
+        {
+            throw new UnauthorizedAccessException("You cannot create a complaint for this order.");
         }
 
         var complaint = new Complaint

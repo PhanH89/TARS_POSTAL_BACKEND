@@ -113,8 +113,7 @@ public class ApplicationDbContext : DbContext
             entity.HasIndex(o => o.OrderCode).IsUnique().HasDatabaseName("IX_Orders_OrderCode");
             entity.HasIndex(o => new { o.CurrentBranchId, o.Status }).HasDatabaseName("IX_Orders_Branch_Status");
             entity.HasIndex(o => new { o.Status, o.CreatedAt, o.SlaStatus })
-                .HasDatabaseName("IX_Orders_SLA_ActiveCheck")
-                .HasFilter("[status] NOT IN (N'DELIVERED', N'CANCELLED') AND [sla_status] = N'ON_TRACK'");
+                .HasDatabaseName("IX_Orders_SLA_ActiveCheck");
             entity.HasOne(o => o.User)
                 .WithMany()
                 .HasForeignKey(o => o.UserId)
