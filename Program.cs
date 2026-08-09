@@ -80,6 +80,7 @@ builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IComplaintService, ComplaintService>();
 builder.Services.AddScoped<ISlaService, SlaService>();
 builder.Services.AddSingleton<InMemorySlaScheduler>();
+builder.Services.AddScoped<IShipperService, ShipperService>();
 builder.Services.AddSingleton<ISlaScheduler>(sp => sp.GetRequiredService<InMemorySlaScheduler>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<InMemorySlaScheduler>());
 
